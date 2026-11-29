@@ -22,6 +22,11 @@ func Run(config Config, command ...string) (analyzer.FileChanges, []analyzer.Pro
 	if config.PidsLimit <= 0 {
 		config.PidsLimit = 128
 	}
+	switch config.Network {
+	case "", networkFiltered, networkNone:
+	default:
+		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("unsupported sandbox network mode %q", config.Network)
+	}
 
 	parent := config.Workspace
 	if parent == "" {
@@ -72,8 +77,28 @@ func Run(config Config, command ...string) (analyzer.FileChanges, []analyzer.Pro
 	ctx, cancel := context.WithTimeout(context.Background(), config.Timeout)
 	defer cancel()
 
+	var broker *egressBroker
+	if config.Network == networkFiltered {
+		hosts, err := allowedEgressHosts(config.AllowedHosts)
+		if err != nil {
+			return analyzer.FileChanges{}, nil, nil, err
+		}
+		broker, err = startEgressBroker(ctx, containerName, hosts)
+		if err != nil {
+			return analyzer.FileChanges{}, nil, nil, err
+		}
+		defer broker.close()
+		config.egressVolume = broker.volume
+	}
+
 	args := buildDockerArgs(config, "infinity")
 	args = append([]string{"run", "-d", "--name", containerName, "--rm"}, args...)
+	defer func() {
+		cleanupCtx, cleanup := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanup()
+		_ = exec.CommandContext(cleanupCtx, "docker", "rm", "-f", containerName).Run()
+	}()
+
 	startCmd := exec.CommandContext(ctx, "docker", args...)
 	output, err := startCmd.CombinedOutput()
 	if err != nil {
@@ -87,9 +112,11 @@ func Run(config Config, command ...string) (analyzer.FileChanges, []analyzer.Pro
 		)
 	}
 
-	defer func() {
-		_ = exec.Command("docker", "rm", "-f", containerName).Run()
-	}()
+	if broker != nil {
+		if err := startEgressAdapter(ctx, containerName); err != nil {
+			return analyzer.FileChanges{}, nil, nil, fmt.Errorf("prepare sandbox egress: %w", err)
+		}
+	}
 
 	reportOutput := config.Output
 	if reportOutput == nil {
@@ -97,46 +124,63 @@ func Run(config Config, command ...string) (analyzer.FileChanges, []analyzer.Pro
 	}
 	fmt.Fprintln(reportOutput, "Sandbox started:", containerName)
 
-	monitorCmd := exec.Command(
+	monitorCmd := exec.CommandContext(ctx,
 		"docker",
 		"exec",
 		containerName,
 		"sh",
 		"-c",
-		`rm -f /tmp/saferun-network.log /tmp/saferun-process.log; while true; do { cat /proc/net/tcp 2>/dev/null; echo '---'; cat /proc/net/tcp6 2>/dev/null; } >> /tmp/saferun-network.log; for proc in /proc/[0-9]*/cmdline; do [ -r "$proc" ] || continue; tr '\0' ' ' < "$proc"; echo; done >> /tmp/saferun-process.log 2>/dev/null; sleep 0.1; done & echo $! >/tmp/saferun-network.pid`,
+		`rm -f /tmp/saferun-process.log; while true; do for proc in /proc/[0-9]*/cmdline; do [ -r "$proc" ] || continue; tr '\0' ' ' < "$proc"; echo; done >> /tmp/saferun-process.log 2>/dev/null; sleep 0.1; done & echo $! >/tmp/saferun-monitor.pid`,
 	)
 	if output, err := monitorCmd.CombinedOutput(); err != nil {
-		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("start sandbox network monitor: %w: %s", err, string(output))
+		if ctx.Err() == context.DeadlineExceeded {
+			return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox timed out after %s", config.Timeout)
+		}
+		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("start sandbox process monitor: %w: %s", err, string(output))
 	}
 
-	installCtx, installCancel := context.WithTimeout(context.Background(), config.Timeout)
-	defer installCancel()
 	installArgs := buildDockerExecArgs(containerName, command)
-	installCmd := exec.CommandContext(installCtx, "docker", installArgs...)
+	installCmd := exec.CommandContext(ctx, "docker", installArgs...)
 	installOutput, err := installCmd.CombinedOutput()
 	fmt.Fprint(reportOutput, string(installOutput))
 	if err != nil {
-		if installCtx.Err() == context.DeadlineExceeded {
+		if ctx.Err() == context.DeadlineExceeded {
 			return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox timed out after %s", config.Timeout)
 		}
-		stopMonitor := exec.Command("docker", "exec", containerName, "sh", "-c", "kill $(cat /tmp/saferun-network.pid) 2>/dev/null || true")
+		stopMonitor := exec.CommandContext(ctx, "docker", "exec", containerName, "sh", "-c", "kill $(cat /tmp/saferun-monitor.pid) 2>/dev/null || true")
 		_ = stopMonitor.Run()
+		if broker != nil {
+			if connections, readErr := broker.connections(ctx); readErr == nil {
+				var denied []string
+				for _, connection := range connections {
+					if connection.Denied && len(denied) < 5 {
+						denied = append(denied, connection.Destination)
+					}
+				}
+				if len(denied) > 0 {
+					return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox installation failed: %w (egress denied: %s)", err, strings.Join(denied, ", "))
+				}
+			}
+		}
 		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox installation failed: %w", err)
 	}
 
-	stopMonitor := exec.Command("docker", "exec", containerName, "sh", "-c", "kill $(cat /tmp/saferun-network.pid) 2>/dev/null || true")
+	stopMonitor := exec.CommandContext(ctx, "docker", "exec", containerName, "sh", "-c", "kill $(cat /tmp/saferun-monitor.pid) 2>/dev/null || true")
 	if out, err := stopMonitor.CombinedOutput(); err != nil {
-		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("stop sandbox network monitor: %w: %s", err, string(out))
+		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("stop sandbox process monitor: %w: %s", err, string(out))
 	}
 
-	processFindings, err := analyzer.AnalyzeProcesses(containerName)
+	processFindings, err := analyzer.AnalyzeProcesses(ctx, containerName)
 	if err != nil {
 		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox process analysis failed: %w", err)
 	}
 
-	networkConnections, err := analyzer.CollectNetworkConnections(containerName)
-	if err != nil {
-		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox network analysis failed: %w", err)
+	var networkConnections []analyzer.NetworkConnection
+	if broker != nil {
+		networkConnections, err = broker.connections(ctx)
+		if err != nil {
+			return analyzer.FileChanges{}, nil, nil, err
+		}
 	}
 
 	after, err := analyzer.SnapshotDirectory(workspace)
@@ -162,7 +206,7 @@ func buildDockerArgs(config Config, command ...string) []string {
 		"--memory=" + config.Memory,
 		"--cpus=" + config.CPUs,
 		"--pids-limit=" + strconv.Itoa(config.PidsLimit),
-		"--network=" + config.Network,
+		"--network=" + networkNone,
 		"--read-only",
 		"--tmpfs=/tmp:rw,noexec,nosuid,size=64m",
 		"--env=HOME=/tmp",
@@ -170,6 +214,12 @@ func buildDockerArgs(config Config, command ...string) []string {
 		"--env=TMPDIR=/tmp",
 		"--volume=" + workspace + ":/saferun/workspace",
 		"--workdir=/saferun/workspace",
+	}
+	if config.egressVolume != "" {
+		args = append(args, "--volume="+config.egressVolume+":"+egressMount+":ro",
+			"--env=HTTPS_PROXY="+proxyAddress, "--env=https_proxy="+proxyAddress,
+			"--env=HTTP_PROXY="+proxyAddress, "--env=http_proxy="+proxyAddress,
+			"--env=NO_PROXY=", "--env=no_proxy=", "--env=NODE_USE_ENV_PROXY=1")
 	}
 	if runtime.GOOS != "windows" {
 		args = append(args, "--user="+strconv.Itoa(os.Getuid())+":"+strconv.Itoa(os.Getgid()))

@@ -78,3 +78,19 @@ func TestLoadInvalidTimeoutFails(t *testing.T) {
 		t.Fatal("expected error for invalid timeout")
 	}
 }
+
+func TestLoadEgressHostsUsesOperatorConfig(t *testing.T) {
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, FileName), []byte(`{"network":{"allowed_hosts":["project.example.org"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trusted := filepath.Join(t.TempDir(), "saferun.json")
+	if err := os.WriteFile(trusted, []byte(`{"network":{"allowed_hosts":["approved.example.org"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SAFERUN_CONFIG", trusted)
+	hosts, err := LoadEgressHosts()
+	if err != nil || len(hosts) != 1 || hosts[0] != "approved.example.org" {
+		t.Fatalf("expected only the operator-approved host, got %v, %v", hosts, err)
+	}
+}

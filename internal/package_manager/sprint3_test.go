@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/dag12y/saferun/internal/analyzer"
@@ -26,7 +27,7 @@ func TestNPMInstallRespectsSaferunrcAndSARIF(t *testing.T) {
 	}
 
 	rc := `{
-		"network": {"allowed_hosts": ["cdn.example.internal"]},
+		"network": {"allowed_hosts": ["cdn.project-fixture.example.org"]},
 		"policy": {"block_on_medium": true}
 	}`
 	if err := os.WriteFile(filepath.Join(projectDir, ".saferunrc"), []byte(rc), 0o600); err != nil {
@@ -47,8 +48,11 @@ func TestNPMInstallRespectsSaferunrcAndSARIF(t *testing.T) {
 		AuditLogger: stubAuditLogger(t),
 		Format:      "sarif",
 		SandboxRunner: func(cfg sandbox.Config, command ...string) (analyzer.FileChanges, []analyzer.ProcessFinding, []analyzer.NetworkConnection, error) {
+			if slices.Contains(cfg.AllowedHosts, "cdn.project-fixture.example.org") {
+				t.Fatal("project configuration widened the egress allowlist")
+			}
 			return analyzer.FileChanges{}, nil, []analyzer.NetworkConnection{
-				{Process: "node", Destination: "cdn.example.internal", Port: 443},
+				{Process: "node", Destination: "cdn.project-fixture.example.org", Port: 443},
 			}, nil
 		},
 		CheckVulnsFunc: func(name, version string) ([]risk.Finding, error) {
@@ -74,13 +78,12 @@ func TestNPMInstallRespectsSaferunrcAndSARIF(t *testing.T) {
 	if err := json.NewDecoder(r).Decode(&sarif); err != nil {
 		t.Fatalf("decode SARIF output: %v", err)
 	}
-	if sarif.Version != "2.1.0" || len(sarif.Runs) != 1 || len(sarif.Runs[0].Results) != 1 {
+	if sarif.Version != "2.1.0" || len(sarif.Runs) != 1 || len(sarif.Runs[0].Results) != 2 {
 		t.Fatalf("unexpected SARIF report: %#v", sarif)
 	}
 }
 
 func TestNPMInstallSaferunrcAllowsHost(t *testing.T) {
-	t.Setenv("SAFERUN_CONFIG", "")
 	projectDir := t.TempDir()
 	localPkgDir := filepath.Join(t.TempDir(), "clean-pkg")
 	if err := os.MkdirAll(localPkgDir, 0o755); err != nil {
@@ -89,7 +92,9 @@ func TestNPMInstallSaferunrcAllowsHost(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localPkgDir, "package.json"), []byte(`{"name":"clean-pkg","version":"1.0.0"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(projectDir, ".saferunrc"), []byte(`{"network":{"allowed_hosts":["registry.internal.corp"]}}`), 0o600); err != nil {
+	trustedConfig := filepath.Join(t.TempDir(), "trusted.json")
+	t.Setenv("SAFERUN_CONFIG", trustedConfig)
+	if err := os.WriteFile(trustedConfig, []byte(`{"network":{"allowed_hosts":["registry.approved.example.org"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,7 +106,7 @@ func TestNPMInstallSaferunrcAllowsHost(t *testing.T) {
 		JSON:        true,
 		SandboxRunner: func(cfg sandbox.Config, command ...string) (analyzer.FileChanges, []analyzer.ProcessFinding, []analyzer.NetworkConnection, error) {
 			return analyzer.FileChanges{}, nil, []analyzer.NetworkConnection{
-				{Process: "node", Destination: "registry.internal.corp", Port: 443},
+				{Process: "node", Destination: "registry.approved.example.org", Port: 443},
 			}, nil
 		},
 		ResolveFunc: func(s string) (registry.PackageInfo, error) {

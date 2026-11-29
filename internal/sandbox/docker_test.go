@@ -16,7 +16,7 @@ func TestBuildDockerArgsSecurityHardening(t *testing.T) {
 	workspace := "/tmp/saferun-workspace"
 	args := buildDockerArgs(Config{
 		Image:     "saferun-node:dev",
-		Network:   "bridge",
+		Network:   "none",
 		Memory:    "512m",
 		CPUs:      "1",
 		Workspace: workspace,
@@ -31,7 +31,7 @@ func TestBuildDockerArgsSecurityHardening(t *testing.T) {
 		"--memory=512m",
 		"--cpus=1",
 		"--pids-limit=128",
-		"--network=bridge",
+		"--network=none",
 		"--read-only",
 		"--tmpfs=/tmp:rw,noexec,nosuid,size=64m",
 		"--volume=/tmp/saferun-workspace:/saferun/workspace",
@@ -92,7 +92,7 @@ func TestRunNormalCommandSucceeds(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	config := Config{
 		Image:     "alpine:3.20",
-		Network:   "bridge",
+		Network:   "none",
 		Memory:    "128m",
 		CPUs:      "0.5",
 		Workspace: workspaceRoot,
@@ -122,7 +122,7 @@ func TestRunTimeout(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	config := Config{
 		Image:     "alpine:3.20",
-		Network:   "bridge",
+		Network:   "none",
 		Memory:    "128m",
 		CPUs:      "0.5",
 		Workspace: workspaceRoot,

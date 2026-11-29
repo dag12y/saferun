@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,8 +16,8 @@ type ProcessFinding struct {
 	Reason   string
 }
 
-func AnalyzeProcesses(containerID string) ([]ProcessFinding, error) {
-	cmd := exec.Command(
+func AnalyzeProcesses(ctx context.Context, containerID string) ([]ProcessFinding, error) {
+	cmd := exec.CommandContext(ctx,
 		"docker",
 		"exec",
 		containerID,

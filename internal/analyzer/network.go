@@ -10,10 +10,13 @@ import (
 	"github.com/dag12y/saferun/internal/risk"
 )
 
+const EgressBrokerProcess = "egress broker"
+
 type NetworkConnection struct {
 	Process     string
 	Destination string
 	Port        int
+	Denied      bool
 }
 
 func CollectNetworkConnections(containerID string) ([]NetworkConnection, error) {
@@ -154,7 +157,7 @@ func connectionIdentity(connection NetworkConnection) string {
 	if process == "" {
 		process = "unknown"
 	}
-	return strings.ToLower(fmt.Sprintf("%s:%d:%s", host, port, process))
+	return strings.ToLower(fmt.Sprintf("%s:%d:%s:%t", host, port, process, connection.Denied))
 }
 
 func AnalyzeNetworkConnections(connections []NetworkConnection) []risk.Finding {
@@ -167,7 +170,15 @@ func AnalyzeNetworkConnectionsWithAllowed(connections []NetworkConnection, allow
 	var findings []risk.Finding
 	for _, connection := range DeduplicateNetworkConnections(connections) {
 		host, port := normalizeConnection(connection)
-		if host == "" || isLocalHost(host) {
+		if connection.Denied {
+			findings = append(findings, risk.Finding{
+				Name:        fmt.Sprintf("%s:%d", host, port),
+				Description: "Sandbox egress denied by policy",
+				Severity:    risk.Medium,
+			})
+			continue
+		}
+		if connection.Process == EgressBrokerProcess || host == "" || isLocalHost(host) {
 			continue
 		}
 		if isExpectedNetworkHost(host) || isExpectedNPMRegistryIP(host, port) || matchesAllowedHost(host, allowedHosts) {
@@ -201,17 +212,20 @@ func matchesAllowedHost(host string, allowedHosts []string) bool {
 	return false
 }
 
-func ExpectedRegistryConnections(connections []NetworkConnection) []string {
+func ExpectedNetworkConnections(connections []NetworkConnection) []string {
 	seen := map[string]struct{}{}
 	var result []string
 
 	for _, connection := range DeduplicateNetworkConnections(connections) {
 		host, port := normalizeConnection(connection)
-		if host == "" || isLocalHost(host) {
+		if connection.Denied || host == "" || isLocalHost(host) {
 			continue
 		}
-		if isExpectedNetworkHost(host) || isExpectedNPMRegistryIP(host, port) {
-			canonical := "registry.npmjs.org"
+		if connection.Process == EgressBrokerProcess || isExpectedNetworkHost(host) || isExpectedNPMRegistryIP(host, port) {
+			canonical := host
+			if connection.Process != EgressBrokerProcess {
+				canonical = "registry.npmjs.org"
+			}
 			identity := strings.ToLower(fmt.Sprintf("%s:%d:%s", canonical, port, strings.TrimSpace(connection.Process)))
 			if _, ok := seen[identity]; ok {
 				continue

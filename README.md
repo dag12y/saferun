@@ -159,7 +159,7 @@ Use `saferun audit --all` to display the complete history or `saferun audit --cl
 
 ## Configuration (`.saferunrc`)
 
-Create a `.saferunrc` JSON file in your project root (or `~/.saferunrc`, or point `SAFERUN_CONFIG` to a custom file) to customize sandbox limits, allowed hosts, policy strictness, and OSV vulnerability checks:
+Create a `.saferunrc` JSON file in your project root (or `~/.saferunrc`, or point `SAFERUN_CONFIG` to a custom file) to customize sandbox limits, policy strictness, and OSV checks. Set extra egress hosts in `~/.saferunrc` or a trusted file selected with `SAFERUN_CONFIG`:
 
 ```json
 {
@@ -170,7 +170,7 @@ Create a `.saferunrc` JSON file in your project root (or `~/.saferunrc`, or poin
     "timeout": "10m"
   },
   "network": {
-    "allowed_hosts": ["npm.internal.corp", "*.artifactory.local"]
+    "allowed_hosts": ["downloads.example.com", "*.releases.example.org"]
   },
   "policy": {
     "block_on_medium": true
@@ -181,7 +181,7 @@ Create a `.saferunrc` JSON file in your project root (or `~/.saferunrc`, or poin
 }
 ```
 
-OSV checks apply to direct and transitive packages. If enabled and OSV is unavailable, the scan exits with an operational error. The `allowed_hosts` setting affects network findings after the sandbox run. Docker bridge networking permits outbound connections during the run.
+OSV checks apply to direct and transitive packages. If enabled and OSV is unavailable, the scan exits with an operational error. The sandbox has no external network interface. Its HTTPS proxy allows `registry.npmjs.org:443` by default and supports extra public DNS names in trusted `network.allowed_hosts` settings. Project-level settings cannot grant egress. Clients must use the supplied proxy. Direct TCP, UDP, and DNS access is unavailable to lifecycle scripts.
 
 ## GitHub Action Integration
 
