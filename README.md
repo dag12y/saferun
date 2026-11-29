@@ -36,6 +36,15 @@ flowchart TD
 
 SafeRun currently supports npm package installation and uses Docker to provide isolation. The analysis includes package metadata, lifecycle scripts, suspicious files, process activity, and network activity observed during the sandboxed operation.
 
+## Scan a pnpm project
+
+Run `saferun pnpm scan --format=sarif` in a project with a pnpm 10-compatible
+`pnpm-lock.yaml`. SafeRun runs a frozen install with pnpm 10.34.9 inside
+Docker and reports observed file, process, and network behavior. Lifecycle
+scripts follow pnpm's build approval settings. Scan output goes to stdout,
+and installation logs go to stderr. Exit code 3 means the policy flagged
+the scan. The host project is only read.
+
 ## Installation
 
 SafeRun requires Docker. Install Docker separately before running `saferun setup`.

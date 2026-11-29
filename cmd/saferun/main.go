@@ -37,7 +37,7 @@ func main() {
 		return
 	}
 
-	if !command.JSON && command.Format == "" {
+	if !command.JSON && command.Format == "" && command.PackageManager != "pnpm" {
 		fmt.Println("SafeRun")
 		fmt.Println("Secure package installation sandbox")
 		fmt.Println()
@@ -143,6 +143,18 @@ func main() {
 		fmt.Println()
 		fmt.Printf("  saferun npm install <package>\n")
 		return
+	case "pnpm":
+		if command.Operation != "scan" || len(command.Arguments) != 0 || command.JSON || (command.Format != "" && command.Format != "sarif") {
+			fmt.Fprintln(os.Stderr, "Usage: saferun pnpm scan [--format=sarif]")
+			os.Exit(1)
+		}
+		if err := package_manager.ScanPNPM(config, ".", os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			if errors.Is(err, package_manager.ErrPolicyBlocked) {
+				os.Exit(3)
+			}
+			os.Exit(1)
+		}
 	case "npm":
 		if command.Operation != "install" {
 			if command.JSON {
