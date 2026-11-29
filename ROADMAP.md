@@ -10,10 +10,9 @@ This roadmap describes the next areas of work for SafeRun. It is directional rat
 - ✓ Cross-platform installers
 - ✓ Audit management
 - ✓ GitHub Action integration
+- ✓ Sandbox egress enforcement
 
 ## Next Priorities
-
-- Enforce sandbox egress policies during npm analysis
 
 - More package managers
 - AI-powered security explanations

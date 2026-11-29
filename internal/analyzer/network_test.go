@@ -40,7 +40,7 @@ func TestAnalyzeNetworkConnectionsDeduplicatesRegistryEvents(t *testing.T) {
 	if findings := AnalyzeNetworkConnections(connections); len(findings) != 0 {
 		t.Fatalf("expected duplicate registry events to be ignored, got %#v", findings)
 	}
-	registryConnections := ExpectedRegistryConnections(connections)
+	registryConnections := ExpectedNetworkConnections(connections)
 	if len(registryConnections) != 1 {
 		t.Fatalf("expected one displayed registry connection, got %#v", registryConnections)
 	}
@@ -114,7 +114,7 @@ func TestAnalyzeNetworkConnectionsExpectedRegistryIP(t *testing.T) {
 		}
 	}
 
-	expected := ExpectedRegistryConnections([]NetworkConnection{{Process: "node", Destination: addresses[0].String(), Port: 443}})
+	expected := ExpectedNetworkConnections([]NetworkConnection{{Process: "node", Destination: addresses[0].String(), Port: 443}})
 	if len(expected) == 0 {
 		t.Fatal("expected registry.npmjs.org to be included in expected connections")
 	}

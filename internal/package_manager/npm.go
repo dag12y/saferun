@@ -215,9 +215,12 @@ func (n NPM) Install(args []string) error {
 	if userCfg.Sandbox.Image != "" {
 		n.Sandbox.Image = userCfg.Sandbox.Image
 	}
-	if len(userCfg.Network.AllowedHosts) > 0 {
-		n.AllowedHosts = append(append([]string(nil), n.AllowedHosts...), userCfg.Network.AllowedHosts...)
+	egressHosts, err := config.LoadEgressHosts()
+	if err != nil {
+		return err
 	}
+	n.AllowedHosts = append(append([]string(nil), n.AllowedHosts...), egressHosts...)
+	n.Sandbox.AllowedHosts = n.AllowedHosts
 	if userCfg.Policy.BlockOnMedium {
 		n.BlockOnMedium = true
 	}
@@ -529,7 +532,7 @@ func (n NPM) Install(args []string) error {
 	fmt.Println()
 	fmt.Println(cli.Heading("Network Analysis"))
 	fmt.Println(cli.Muted("----------------"))
-	expectedConnections := analyzer.ExpectedRegistryConnections(networkConnections)
+	expectedConnections := analyzer.ExpectedNetworkConnections(networkConnections)
 	if len(expectedConnections) > 0 {
 		for _, destination := range expectedConnections {
 			fmt.Println(cli.Success(fmt.Sprintf("  ✓ %s", destination)))
@@ -543,7 +546,7 @@ func (n NPM) Install(args []string) error {
 		}
 	}
 	if len(expectedConnections) > 0 && len(networkFindings) == 0 {
-		fmt.Println(cli.Success("  ✓ Registry traffic was allowed"))
+		fmt.Println(cli.Success("  ✓ Approved HTTPS traffic was allowed"))
 	}
 
 	fmt.Println()

@@ -7,6 +7,7 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$repo"
 go build -o "$scratch/saferun" ./cmd/saferun
 "$scratch/saferun" setup
+SAFERUN_REQUIRE_DOCKER=1 go test -count=1 ./internal/sandbox -run '^TestRunFilteredEgress$'
 mkdir "$scratch/project" "$scratch/fixture-home"
 cat > "$scratch/saferun-fixture" <<'WRAPPER'
 #!/usr/bin/env bash

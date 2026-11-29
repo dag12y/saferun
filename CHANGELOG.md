@@ -2,6 +2,11 @@
 
 All notable SafeRun releases are documented here.
 
+## Unreleased
+
+- Enforce npm sandbox egress through an HTTPS broker. The workload has no external network interface, and the broker permits the npm registry plus approved public hosts.
+- Read additional egress grants only from the user configuration or an explicit `SAFERUN_CONFIG` file. Direct network access from lifecycle scripts is unavailable.
+
 ## v2.0.0
 
 - Resolve a single npm lockfile for sandbox analysis and host installation. Verify the downloaded tarballs and the installed dependency tree before publishing it.

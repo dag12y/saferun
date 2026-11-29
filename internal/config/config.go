@@ -96,6 +96,23 @@ func Load(projectDir string) (Config, error) {
 	return Config{}, nil
 }
 
+// LoadEgressHosts reads network grants only from operator-controlled config.
+func LoadEgressHosts() ([]string, error) {
+	path := os.Getenv("SAFERUN_CONFIG")
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return nil, nil
+		}
+		path = filepath.Join(home, FileName)
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			return nil, nil
+		}
+	}
+	cfg, err := loadFile(path)
+	return cfg.Network.AllowedHosts, err
+}
+
 func loadFile(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
