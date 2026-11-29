@@ -133,6 +133,9 @@ func Run(config Config, command ...string) (analyzer.FileChanges, []analyzer.Pro
 		`rm -f /tmp/saferun-process.log; while true; do for proc in /proc/[0-9]*/cmdline; do [ -r "$proc" ] || continue; tr '\0' ' ' < "$proc"; echo; done >> /tmp/saferun-process.log 2>/dev/null; sleep 0.1; done & echo $! >/tmp/saferun-monitor.pid`,
 	)
 	if output, err := monitorCmd.CombinedOutput(); err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return analyzer.FileChanges{}, nil, nil, fmt.Errorf("sandbox timed out after %s", config.Timeout)
+		}
 		return analyzer.FileChanges{}, nil, nil, fmt.Errorf("start sandbox process monitor: %w: %s", err, string(output))
 	}
 
