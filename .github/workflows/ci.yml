@@ -31,3 +31,6 @@ jobs:
 
       - name: Test npm installation in Docker
         run: bash tests/npm-e2e.sh
+
+      - name: Test pnpm scanning in Docker
+        run: bash tests/pnpm-e2e.sh

@@ -13,6 +13,7 @@ Usage:
 Commands:
   setup       Check and prepare the SafeRun environment
   npm         Securely install npm packages
+  pnpm scan   Analyze a frozen pnpm install in Docker and emit SARIF
   audit       View or clear the SafeRun audit log
   version     Show SafeRun version
   help        Show help information

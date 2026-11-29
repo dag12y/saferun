@@ -1,0 +1,8 @@
+{
+  "name": "saferun-pnpm-fixture",
+  "private": true,
+  "dependencies": { "is-odd": "3.0.1" },
+  "scripts": {
+    "postinstall": "node -e \"if (!require('is-odd')(3)) process.exit(1); require('fs').writeFileSync('.env.sandbox-marker', 'fixture')\""
+  }
+}
